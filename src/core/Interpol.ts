@@ -77,6 +77,7 @@ export class Interpol<K extends string = string> {
   #timeout: ReturnType<typeof setTimeout>
   #onCompleteDeferred: ReturnType<typeof deferredPromise> | null = null
   #hasProgressCompleted = false
+  #pendingStart = false
   #propKeys: string[] = []
   #propValues: FormattedProp[] = []
 
@@ -174,16 +175,15 @@ export class Interpol<K extends string = string> {
     // on the first case, force reset callbackProps
     if (fromStart) this.#callbackProps = this.#createPropsParamObjRef()
 
+    // onStart is called on the first tick
+    this.#pendingStart = fromStart
+
     // Delay is set only on first play
     // If this play is trigger before onComplete, we don't wait again
-    // start ticker only if is single Interpol, not TL
-    this.#timeout = setTimeout(
-      () => {
-        if (fromStart) this.#onStart(this.#callbackProps, this.#time, this.#progress, this)
-        this.ticker.add(this.#handleTick)
-      },
-      this.#time > 0 ? 0 : this.#_delay,
-    )
+    // Without delay, start ticking in the current frame
+    const delay = this.#time > 0 ? 0 : this.#_delay
+    if (delay > 0) this.#timeout = setTimeout(() => this.ticker.add(this.#handleTick), delay)
+    else this.ticker.add(this.#handleTick)
     if (!this.inTl) this.#onCompleteDeferred = deferredPromise()
     return this.#onCompleteDeferred?.promise
   }
@@ -239,6 +239,7 @@ export class Interpol<K extends string = string> {
     this.#hasProgressCompleted = false
     this.#isPlaying = false
     this.#isPaused = false
+    this.#pendingStart = false
     clearTimeout(this.#timeout)
     if (!this.inTl) {
       this.#isReversed = false
@@ -331,6 +332,10 @@ export class Interpol<K extends string = string> {
   }
 
   #handleTick = ({ delta }): void => {
+    if (this.#pendingStart) {
+      this.#pendingStart = false
+      this.#onStart(this.#callbackProps, this.#time, this.#progress, this)
+    }
     // Specific case if duration is 0, execute onComplete and return
     if (this.#_duration <= 0) {
       // assign to each prop its "to" value
