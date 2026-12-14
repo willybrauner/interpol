@@ -21,3 +21,4 @@ dist
 *.sw?
 
 .turbo
+.vitest

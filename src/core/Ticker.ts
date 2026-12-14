@@ -15,7 +15,7 @@ type Handler = (e: TickParams) => void
  */
 export class Ticker {
   #isRunning = false
-  #handlers: { handler: Handler; rank: number }[]
+  #handlers: { handler: Handler; rank: number; removed?: boolean }[]
   #onUpdateObj: TickParams
   #start: number
   #time: number
@@ -42,13 +42,18 @@ export class Ticker {
   }
 
   public add(handler: Handler, rank: number = 0): () => void {
-    this.#handlers.push({ handler, rank })
-    this.#handlers.sort((a, b) => a.rank - b.rank)
+    // new array: the one iterated by the current tick stays untouched
+    this.#handlers = [...this.#handlers, { handler, rank }].sort((a, b) => a.rank - b.rank)
     return () => this.remove(handler)
   }
 
   public remove(handler: Handler): void {
-    this.#handlers = this.#handlers.filter((obj) => obj.handler !== handler)
+    this.#handlers = this.#handlers.filter((obj) => {
+      if (obj.handler !== handler) return true
+      // skipped by the current tick if not called yet
+      obj.removed = true
+      return false
+    })
   }
 
   public play(): void {
@@ -85,8 +90,10 @@ export class Ticker {
     this.#elapsed = this.#keepElapsed + (this.#time - this.#start)
     this.#onUpdateObj.time = this.#time
     this.#onUpdateObj.elapsed = this.#elapsed
-    for (let i = 0; i < this.#handlers.length; i++) {
-      this.#handlers[i].handler(this.#onUpdateObj)
+    // iterate on the handlers registered at the start of the tick
+    const handlers = this.#handlers
+    for (let i = 0; i < handlers.length; i++) {
+      if (!handlers[i].removed) handlers[i].handler(this.#onUpdateObj)
     }
   }
 
