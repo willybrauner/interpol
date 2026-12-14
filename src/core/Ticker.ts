@@ -1,5 +1,7 @@
 import { isClient } from "../utils/env"
 
+const IS_CLIENT = isClient()
+
 type TickParams = {
   delta: number
   time: number
@@ -19,9 +21,7 @@ export class Ticker {
   #time: number
   #elapsed: number
   #keepElapsed: number
-  #delta: number
   #rafId: number
-  #isClient: boolean
   #enable: boolean
 
   constructor() {
@@ -29,9 +29,8 @@ export class Ticker {
     this.#onUpdateObj = { delta: null, time: null, elapsed: null }
     this.#keepElapsed = 0
     this.#enable = true
-    this.#isClient = isClient()
     // pause the ticker when the tab is not visible
-    if (this.#isClient) {
+    if (IS_CLIENT) {
       document.addEventListener("visibilitychange", this.#handleVisibility)
     }
     // wait a microtask in case disable() is called synchronously after construction
@@ -56,9 +55,8 @@ export class Ticker {
     this.#isRunning = true
     this.#start = performance.now()
     this.#time = this.#start
-    this.#elapsed = this.#keepElapsed + (this.#time - this.#start)
-    this.#delta = 16
-    if (this.#enable && this.#isClient) {
+    this.#elapsed = this.#keepElapsed
+    if (this.#enable && IS_CLIENT) {
       this.#rafId = requestAnimationFrame(this.#update)
     }
   }
@@ -72,20 +70,19 @@ export class Ticker {
     this.#isRunning = false
     this.#keepElapsed = 0
     this.#elapsed = 0
-    if (this.#isClient) {
+    if (IS_CLIENT) {
       document.removeEventListener("visibilitychange", this.#handleVisibility)
     }
-    if (this.#enable && this.#isClient && this.#rafId) {
+    if (this.#enable && IS_CLIENT && this.#rafId) {
       cancelAnimationFrame(this.#rafId)
       this.#rafId = null
     }
   }
 
   public raf(t: number): void {
-    this.#delta = t - (this.#time || t)
+    this.#onUpdateObj.delta = t - (this.#time || t)
     this.#time = t
     this.#elapsed = this.#keepElapsed + (this.#time - this.#start)
-    this.#onUpdateObj.delta = this.#delta
     this.#onUpdateObj.time = this.#time
     this.#onUpdateObj.elapsed = this.#elapsed
     for (let i = 0; i < this.#handlers.length; i++) {
@@ -99,7 +96,7 @@ export class Ticker {
 
   #update = (t = performance.now()): void => {
     if (!this.#isRunning) return
-    if (this.#enable && this.#isClient) {
+    if (this.#enable && IS_CLIENT) {
       this.#rafId = requestAnimationFrame(this.#update)
     }
     this.raf(t)

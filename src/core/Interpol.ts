@@ -76,7 +76,6 @@ export class Interpol<K extends string = string> {
   #onComplete: CallBack<K>
   #timeout: ReturnType<typeof setTimeout>
   #onCompleteDeferred: ReturnType<typeof deferredPromise> | null = null
-  #hasProgressOnStart = false
   #hasProgressCompleted = false
   #propKeys: string[] = []
   #propValues: FormattedProp[] = []
@@ -113,7 +112,7 @@ export class Interpol<K extends string = string> {
     // Compute all values (duration, delay, ease, props values)
     this.refresh()
     // Create callback props object
-    this.#callbackProps = this.#createPropsParamObjRef<K>(this.#props)
+    this.#callbackProps = this.#createPropsParamObjRef()
     // Initial callback
     if (this.#immediateRender) {
       this.#onUpdate(this.#callbackProps, this.#time, this.#progress, this)
@@ -127,7 +126,7 @@ export class Interpol<K extends string = string> {
     // re preprare all props
     this.#props = this.#prepareProps<K>(this.#originalProps)
     this.#propKeys = Object.keys(this.#props)
-    this.#propValues = this.#propKeys.map((k) => this.#props[k])
+    this.#propValues = Object.values(this.#props)
 
     // compute global options
     this.#_duration = compute(this.#duration) * engine.durationFactor
@@ -173,10 +172,7 @@ export class Interpol<K extends string = string> {
 
     // before onStart, check if we start from 0 or not
     // on the first case, force reset callbackProps
-    // else, assign the value to callbackProps
-    this.#callbackProps = fromStart
-      ? this.#createPropsParamObjRef<K>(this.#props)
-      : this.#assignPropsValue<K>(this.#callbackProps)
+    if (fromStart) this.#callbackProps = this.#createPropsParamObjRef()
 
     // Delay is set only on first play
     // If this play is trigger before onComplete, we don't wait again
@@ -240,7 +236,6 @@ export class Interpol<K extends string = string> {
     this.#time = 0
     this.#lastProgress = 0
     this.#progress = 0
-    this.#hasProgressOnStart = false
     this.#hasProgressCompleted = false
     this.#isPlaying = false
     this.#isPaused = false
@@ -273,24 +268,18 @@ export class Interpol<K extends string = string> {
     }
 
     // Update time, interpolate and assign props value
-    this.#time = clamp(0, this.#_duration * this.#progress, this.#_duration)
+    this.#time = this.#_duration * this.#progress
     this.#interpolate(this.#progress)
-    this.#callbackProps = this.#assignPropsValue<K>(this.#callbackProps)
 
     // if last & current progress are differents,
     // Or if progress param is the same this.progress, execute onUpdate
     if (this.#lastProgress !== this.#progress || value === this.#progress) {
       if (this.#lastProgress !== this.#progress) {
-        this.#hasProgressOnStart = false
         this.#hasProgressCompleted = false
       }
       this.#onUpdate(this.#callbackProps, this.#time, this.#progress, this)
       if (this.debugEnable) {
-        this.#log(`progress onUpdate`, {
-          props: this.#callbackProps,
-          time: this.#time,
-          progress: this.#progress,
-        })
+        this.#log(`progress onUpdate`)
       }
     }
 
@@ -304,16 +293,11 @@ export class Interpol<K extends string = string> {
       !this.#hasProgressCompleted && 
       !suppressEvents
     ) {
-      this.#callbackProps = this.#createPropsParamObjRef<K>(this.#props)
+      this.#callbackProps = this.#createPropsParamObjRef()
       this.#onStart(this.#callbackProps, this.#time, this.#progress, this)
-      this.#hasProgressOnStart = true
 
       if (this.debugEnable) {
-        this.#log(`progress onStart`, {
-          props: this.#callbackProps,
-          time: this.#time,
-          progress: this.#progress,
-        })
+        this.#log(`progress onStart`)
       }
     }
 
@@ -334,11 +318,7 @@ export class Interpol<K extends string = string> {
         this.#hasProgressCompleted = true
 
         if (this.debugEnable) {
-          this.#log(`progress onComplete`, {
-            props: this.#callbackProps,
-            time: this.#time,
-            progress: this.#progress,
-          })
+          this.#log(`progress onComplete`)
         }
       }
     }
@@ -346,7 +326,6 @@ export class Interpol<K extends string = string> {
     // if progress 0, reset completed flag and allow onComplete to be called again
     if (this.#progress === 0) {
       this.#lastProgress = this.#progress
-      this.#hasProgressOnStart = false
       this.#hasProgressCompleted = false
     }
   }
@@ -356,9 +335,9 @@ export class Interpol<K extends string = string> {
     if (this.#_duration <= 0) {
       // assign to each prop its "to" value
       for (let i = 0; i < this.#propValues.length; i++) {
-        this.#propValues[i].value = this.#propValues[i]._to
+        const prop = this.#propValues[i]
+        this.#callbackProps[this.#propKeys[i] as K] = prop.value = prop._to
       }
-      this.#callbackProps = this.#assignPropsValue<K>(this.#callbackProps)
       this.#onUpdate(this.#callbackProps, this.#_duration, 1, this)
       this.#onComplete(this.#callbackProps, this.#_duration, 1, this)
       this.#onCompleteDeferred?.resolve()
@@ -370,28 +349,19 @@ export class Interpol<K extends string = string> {
     // calc progress (between 0 and 1)
     // calc value (between "from" and "to")
     this.#time = clamp(0, this.#_duration, this.#time + (this.#isReversed ? -delta : delta))
-    this.#progress = clamp(0, round(this.#time / this.#_duration), 1)
+    this.#progress = round(this.#time / this.#_duration)
     this.#interpolate(this.#progress)
-    this.#callbackProps = this.#assignPropsValue<K>(this.#callbackProps)
     // Pass value, time and progress
     this.#onUpdate(this.#callbackProps, this.#time, this.#progress, this)
 
     if (this.debugEnable) {
-      this.#log("handleTick onUpdate", {
-        props: this.#callbackProps,
-        t: this.#time,
-        p: this.#progress,
-      })
+      this.#log("handleTick onUpdate")
     }
 
     // on play complete
     if (!this.#isReversed && this.#progress === 1) {
       if (this.debugEnable) {
-        this.#log(`handleTick onComplete!`, {
-          props: this.#callbackProps,
-          t: this.#time,
-          p: this.#progress,
-        })
+        this.#log(`handleTick onComplete!`)
       }
       this.#onComplete(this.#callbackProps, this.#time, this.#progress, this)
       this.#onCompleteDeferred?.resolve()
@@ -406,6 +376,7 @@ export class Interpol<K extends string = string> {
 
   /**
    * Mute/interpolate each props value
+   * and assign it to callbackProps, in order to keep the same reference on each frame
    */
   #interpolate(progress: number): void {
     for (let i = 0; i < this.#propValues.length; i++) {
@@ -425,14 +396,15 @@ export class Interpol<K extends string = string> {
         // interpolate between the two keyframes of the current segment
         const a = prop._keyframes[idx]
         const b = prop._keyframes[idx + 1]
-        prop.value = round(a + (b - a) * (scaled - idx), 1000)
+        prop.value = round(a + (b - a) * (scaled - idx))
       }
 
       // In other cases, simple from/to interpolation
       // ex: x: [0, 25] | x: { from: 0, to: 25 } | x: 25
       else {
-        prop.value = round(prop._from + (prop._to - prop._from) * t, 1000)
+        prop.value = round(prop._from + (prop._to - prop._from) * t)
       }
+      this.#callbackProps[this.#propKeys[i] as K] = prop.value
     }
   }
 
@@ -480,25 +452,12 @@ export class Interpol<K extends string = string> {
    * Create an object with props keys
    * in order to keep the same reference on each frame
    */
-  #createPropsParamObjRef<K extends keyof Props>(
-    props: Record<K, FormattedProp>,
-  ): CallbackProps<K> {
+  #createPropsParamObjRef(): CallbackProps<K> {
     const acc: any = {}
     for (let i = 0; i < this.#propKeys.length; i++) {
       acc[this.#propKeys[i]] = this.#propValues[i]._from
     }
     return acc as CallbackProps<K>
-  }
-
-  /**
-   * Assign props value to propsValue object
-   * in order to keep the same reference on each frame
-   */
-  #assignPropsValue<P extends K>(propsValue: CallbackProps<K>): CallbackProps<P> {
-    for (let i = 0; i < this.#propKeys.length; i++) {
-      propsValue[this.#propKeys[i] as P] = this.#propValues[i].value
-    }
-    return propsValue
   }
 
   /**
@@ -508,35 +467,30 @@ export class Interpol<K extends string = string> {
    * @returns ease function
    */
   #chooseEase(e: Value<Ease>): EaseFn {
-    if (e == null) {
-      return Linear
-    }
-    // If it's a string ease name, resolve it directly
-    else if (typeof e === "string") {
-      return easeAdapter(e as EaseName)
-    }
-    // If it's not a function, fallback
-    else if (typeof e !== "function") {
-      return Linear
-    }
     // e is a function: either an EaseFn (t => number) or a factory (() => Ease)
-    else {
+    if (typeof e === "function") {
       const test = (e as (t: number) => number)(0)
       // If calling e(0) returns a number, it's an EaseFn, ex: ease = (t) => t * t
       if (typeof test === "number") return e as EaseFn
-      // If calling e() returns a function, it's a factory (() => EaseFn)
-      else if (typeof test === "function") return test as EaseFn
-      // If calling e() returns a string, it's a factory (() => EaseName)
-      else if (typeof test === "string") return easeAdapter(test as EaseName)
-      // In other cases, fallback to Linear
-      else return Linear
+      // In other cases, it's a factory, choose from what it returns
+      e = test
     }
+    // string ease name, ease function, or fallback to Linear
+    return typeof e === "string"
+      ? easeAdapter(e as EaseName)
+      : typeof e === "function"
+        ? (e as EaseFn)
+        : Linear
   }
 
   /**
    * Log util
    */
-  #log(...rest: any[]): void {
-    console.log(`%cinterpol`, `color:#359eb6`, this.ID || "", ...rest)
+  #log(label: string): void {
+    console.log(`%cinterpol`, `color:#359eb6`, this.ID, label, {
+      props: this.#callbackProps,
+      time: this.#time,
+      progress: this.#progress,
+    })
   }
 }

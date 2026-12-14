@@ -105,27 +105,27 @@ export class Timeline {
 
     // Calculate the relative position of the current instance in TL
     if (typeof offset === "string") {
-      fOffset = parseFloat(offset.includes("=") ? offset.split("=").join("") : offset) * factor
+      fOffset = parseFloat(offset.replace("=", "")) * factor
       const relativeAdds = this.#adds.filter((add) => !add._isAbsoluteOffset)
 
       // Get the previous 'add' instance to calculate start time of the new one
       // If there is at least one relative add, get the one with the biggest end time
       // If there is no relative add, get the previous add (absolute) if exist, or null
       const prevAdd =
-        relativeAdds?.length > 0
+        relativeAdds.length > 0
           ? // get previous relative add add with the biggest end time
             relativeAdds.reduce((a, b) => (b.time.end > a.time.end ? b : a))
           : // or get the previous (absolute)
-            this.#adds?.[this.#adds.length - 1] || null
+            this.#adds[this.#adds.length - 1]
 
       this.#tlDuration = Math.max(this.#tlDuration, this.#tlDuration + instance.duration + fOffset)
       startTime = prevAdd ? prevAdd.time.end + fOffset : fOffset
     }
     // Absolute position in TL
-    else if (typeof offset === "number") {
+    else {
       fOffset = offset * factor
       this.#tlDuration = Math.max(0, this.#tlDuration, fOffset + instance.duration)
-      startTime = fOffset ?? 0
+      startTime = fOffset
     }
 
     // push new Add instance in local
@@ -147,9 +147,9 @@ export class Timeline {
 
     // Re Calc all progress start and end after each add register,
     // because we need to know the full TL duration for this calc
-    this.#onAllAdds((currAdd, i) => {
-      this.#adds[i].progress.start = currAdd.time.start / this.#tlDuration || 0
-      this.#adds[i].progress.end = currAdd.time.end / this.#tlDuration || 0
+    this.#onAllAdds((currAdd) => {
+      currAdd.progress.start = currAdd.time.start / this.#tlDuration || 0
+      currAdd.progress.end = currAdd.time.end / this.#tlDuration || 0
     })
 
     // Defer autoplay to after all chained add() calls complete.
@@ -250,7 +250,7 @@ export class Timeline {
     if (value === undefined) return this.#progress
     if (this.#isPlaying) this.pause()
     this.#progress = clamp(0, value, 1)
-    this.#time = clamp(0, this.#tlDuration * this.#progress, this.#tlDuration)
+    this.#time = this.#tlDuration * this.#progress
     this.#updateAdds(this.#time, this.#progress, suppressEvents, suppressTlEvents)
     if (value === 1 && !suppressTlEvents) {
       this.#onComplete(this.#time, this.#progress)
@@ -271,7 +271,7 @@ export class Timeline {
   #handleTick = ({ delta }): void => {
     // Keep #time raw for accurate child add progress
     this.#time = clamp(0, this.#tlDuration, this.#time + (this.#isReversed ? -delta : delta))
-    this.#progress = clamp(0, round(this.#time / this.#tlDuration), 1)
+    this.#progress = round(this.#time / this.#tlDuration)
     // Only snap #time at boundaries so child adds receive exact 0/1 at the end
     if (this.#progress === 1 || this.#progress === 0) {
       this.#time = this.#tlDuration * this.#progress
@@ -301,15 +301,12 @@ export class Timeline {
   #updateAdds(
     tlTime: number,
     tlProgress: number,
-    suppressEvents = true,
-    suppressTlEvents = true,
+    suppressEvents: boolean,
+    suppressTlEvents: boolean,
   ): void {
     // Determine if the Adds loop should be reversed
-    if (this.#lastTlProgress > tlProgress && !this.#iterateAddsBackward) {
-      this.#iterateAddsBackward = true
-    }
-    if (this.#lastTlProgress < tlProgress && this.#iterateAddsBackward) {
-      this.#iterateAddsBackward = false
+    if (this.#lastTlProgress !== tlProgress) {
+      this.#iterateAddsBackward = this.#lastTlProgress > tlProgress
     }
     this.#lastTlProgress = tlProgress
 
@@ -349,15 +346,10 @@ export class Timeline {
 
   /**
    * Exe Callback function on all adds
-   * Need to call from 0 to x or x to 0, depends on reversed state
-   * @param {(add: IAdd, i?: number) => void} cb
-   * @param {boolean} reverse Call from X to 0 index
+   * @param {(add: IAdd) => void} cb
    */
-  #onAllAdds(cb: (add: IAdd, i?: number) => void, reverse: boolean = false): void {
-    const startIndex = reverse ? this.#adds.length - 1 : 0
-    const endIndex = reverse ? -1 : this.#adds.length
-    const step = reverse ? -1 : 1
-    for (let i = startIndex; i !== endIndex; i += step) cb(this.#adds[i], i)
+  #onAllAdds(cb: (add: IAdd) => void): void {
+    this.#adds.forEach(cb)
   }
 
   /**
